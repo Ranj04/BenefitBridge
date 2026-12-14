@@ -203,7 +203,6 @@ export function buildServer(): FastifyInstance {
     }
     try {
       const res = await runChat(text, screenAll);
-
       if (res.agentLayer === 'unconfigured') {
         return reply.code(503).send({
           code: 'agent_unconfigured',
@@ -279,7 +278,8 @@ export function buildServer(): FastifyInstance {
     // Audit trail stores a hash of the artifact, not its contents.
     app.log.info({ action: 'fill', program: 'CalFresh', sha256: createHash('sha256').update(pdf).digest('hex').slice(0, 16) });
 
-    const base = `${req.protocol}://${req.headers.host}`;
+    const publicBase = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, '');
+    const base = publicBase || `${req.protocol}://${req.headers.host}`;
     const result: FilledApplication = { ...partial, pdfUrl: `${base}/files/${name}` };
     return result;
   });

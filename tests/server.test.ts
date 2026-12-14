@@ -177,3 +177,12 @@ describe('POST /chat input limits', () => {
     expect(res.json().code).not.toBe('text_too_long');
   });
 });
+
+describe('POST /fill public URL', () => {
+  it('uses PUBLIC_BASE_URL and strips its trailing slash', async () => {
+    vi.stubEnv('PUBLIC_BASE_URL', 'https://benefits.example/base/');
+    const res = await buildServer().inject({ method: 'POST', url: '/fill', payload: { profile: valid, program: 'CalFresh' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().pdfUrl).toMatch(/^https:\/\/benefits\.example\/base\/files\/cf285-[0-9a-f-]{36}\.pdf$/);
+  });
+});
