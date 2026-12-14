@@ -13,6 +13,10 @@ import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, extname } from 'node:path';
 
+// page.evaluate callbacks run in the browser. The root tsconfig has no DOM lib
+// (src/ is Node-only), so declare the one browser global used here, scoped to this module.
+declare const window: any;
+
 const DIST = 'app/dist';
 const S = {
   start: 'Start',
