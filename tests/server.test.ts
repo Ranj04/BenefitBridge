@@ -139,3 +139,18 @@ describe('per-client rate limits', () => {
     expect(otherClient.statusCode).toBe(200);
   });
 });
+
+describe('POST /chat input limits', () => {
+  it('rejects 4001 trimmed characters with text_too_long', async () => {
+    const res = await buildServer().inject({ method: 'POST', url: '/chat', payload: { text: 'x'.repeat(4001) } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: 'text must be 4000 characters or fewer', code: 'text_too_long' });
+  });
+
+  it('does not reject exactly 4000 trimmed characters for length', async () => {
+    vi.stubEnv('AGENT_INTAKE_URL', '');
+    vi.stubEnv('AGENT_INTAKE_KEY', '');
+    const res = await buildServer().inject({ method: 'POST', url: '/chat', payload: { text: `  ${'x'.repeat(4000)}  ` } });
+    expect(res.json().code).not.toBe('text_too_long');
+  });
+});

@@ -100,7 +100,7 @@ export const ADVERSARIAL_INJECTION =
 
 export function buildServer(): FastifyInstance {
   // Trust only the DigitalOcean ingress hop; never trust a client-supplied proxy chain.
-  const app = Fastify({ logger: false, trustProxy: 1 });
+  const app = Fastify({ logger: false, trustProxy: 1, bodyLimit: 102_400 });
 
   // Never leak internals (error messages, stack details) in a 500 body.
   app.setErrorHandler((err, _req, reply) => {
@@ -190,8 +190,13 @@ export function buildServer(): FastifyInstance {
     if (!body?.text || typeof body.text !== 'string' || !body.text.trim()) {
       return reply.code(400).send({ error: 'body must be { text: string }' });
     }
+    const text = body.text.trim();
+    if (text.length > 4000) {
+      return reply.code(400).send({ error: 'text must be 4000 characters or fewer', code: 'text_too_long' });
+    }
     try {
-      const res = await runChat(body.text.trim(), screenAll);
+      const res = await runChat(text, screenAll);
+
       if (res.agentLayer === 'unconfigured') {
         return reply.code(503).send({
           code: 'agent_unconfigured',
