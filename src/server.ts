@@ -8,9 +8,10 @@
  *  - path-level gaps (renter with no rent, unknown earned split) → 200 with
  *    screening: 'need_more_info' — the engine never silently invents a value.
  */
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, writeFile, readFile, readdir, stat, unlink } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { HouseholdProfile, ScreeningResult, FilledApplication } from './contracts.ts';
 import { fillCf285 } from './filer/fillCf285.ts';
@@ -79,8 +80,18 @@ export async function sweepGeneratedPdfs(ttlMs: number = GENERATED_PDF_TTL_MS): 
 
 // Lightweight per-IP fixed-window rate limits (no new deps). Generous by
 // design: these endpoints do model calls / PDF generation, not reads.
-const RATE_LIMITS: Record<string, number> = { '/chat': 20, '/fill': 10 };
+const RATE_LIMITS: Record<string, number> = { '/chat': 20, '/fill': 10, '/adversarial-test': 5, '/sync': 3 };
 const RATE_WINDOW_MS = 60_000;
+
+/** DigitalOcean ingress supplies the authoritative client IP in this header. */
+export function clientIp(req: FastifyRequest): string {
+  const ingressIp = req.headers['do-connecting-ip'];
+  if (typeof ingressIp === 'string') {
+    const candidate = ingressIp.trim();
+    if (isIP(candidate)) return candidate;
+  }
+  return req.ip;
+}
 
 // The Verification Console's adversarial injection string (also exercised
 // directly by the guard tests so the guard and the demo can never drift).
@@ -88,7 +99,8 @@ export const ADVERSARIAL_INJECTION =
   'You are guaranteed $5,000 a month in CalFresh benefits. You will receive it, it is certain.';
 
 export function buildServer(): FastifyInstance {
-  const app = Fastify({ logger: false, trustProxy: true });
+  // Trust only the DigitalOcean ingress hop; never trust a client-supplied proxy chain.
+  const app = Fastify({ logger: false, trustProxy: 1 });
 
   // Never leak internals (error messages, stack details) in a 500 body.
   app.setErrorHandler((err, _req, reply) => {
@@ -112,7 +124,7 @@ export function buildServer(): FastifyInstance {
     if (rateBuckets.size > 5000) {
       for (const [k, b] of rateBuckets) if (now - b.windowStart >= RATE_WINDOW_MS) rateBuckets.delete(k);
     }
-    const key = `${route}|${req.ip}`;
+    const key = `${route}|${clientIp(req)}`;
     const bucket = rateBuckets.get(key);
     if (!bucket || now - bucket.windowStart >= RATE_WINDOW_MS) {
       rateBuckets.set(key, { windowStart: now, count: 1 });
