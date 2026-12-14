@@ -143,8 +143,15 @@ export function buildServer(): FastifyInstance {
 
   // Minimal CORS (no new deps): the web app is same-origin in production;
   // this covers the Expo dev server during local development.
-  app.addHook('onSend', async (_req, reply) => {
-    reply.header('access-control-allow-origin', '*');
+  const corsOrigins = new Set([
+    'http://localhost:8081',
+    'http://127.0.0.1:8081',
+    ...(process.env.CORS_ORIGINS ?? '').split(',').map((origin) => origin.trim()).filter(Boolean),
+  ]);
+  app.addHook('onSend', async (req, reply) => {
+    const origin = req.headers.origin;
+    if (origin && corsOrigins.has(origin)) reply.header('access-control-allow-origin', origin);
+    reply.header('vary', 'Origin');
     reply.header('access-control-allow-headers', 'content-type');
     reply.header('access-control-allow-methods', 'GET, POST, OPTIONS');
   });

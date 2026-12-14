@@ -32,8 +32,31 @@ describe('POST /screen — the real engine endpoint (adversarial gate 0 checks)'
       headers: { origin: 'http://localhost:8081', 'access-control-request-method': 'POST' },
     });
     expect(res.statusCode).toBe(204);
-    expect(res.headers['access-control-allow-origin']).toBe('*');
+    expect(res.headers['access-control-allow-origin']).toBe('http://localhost:8081');
     expect(res.headers['access-control-allow-methods']).toContain('POST');
+    expect(res.headers.vary).toBe('Origin');
+  });
+
+  it('does not grant CORS access to an unlisted origin', async () => {
+    const res = await buildServer().inject({
+      method: 'OPTIONS',
+      url: '/screen',
+      headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST' },
+    });
+    expect(res.statusCode).toBe(204);
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    expect(res.headers.vary).toBe('Origin');
+  });
+
+  it('honours additional comma-separated CORS_ORIGINS', async () => {
+    vi.stubEnv('CORS_ORIGINS', 'https://app.example, https://partner.example');
+    const res = await buildServer().inject({
+      method: 'OPTIONS',
+      url: '/screen',
+      headers: { origin: 'https://partner.example', 'access-control-request-method': 'POST' },
+    });
+    expect(res.statusCode).toBe(204);
+    expect(res.headers['access-control-allow-origin']).toBe('https://partner.example');
   });
 
   it('valid body → 200 with a contract-valid, non-placeholder ScreeningResult[]', async () => {
