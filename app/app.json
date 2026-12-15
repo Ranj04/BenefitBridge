@@ -25,7 +25,9 @@
       "baseUrl": "/app"
     },
     "plugins": [
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-font",
+      "expo-status-bar"
     ]
   }
 }

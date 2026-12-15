@@ -125,6 +125,7 @@ The demo persona ("single mom in SF, about $2,800 a month, one kid, renting for 
 
 ```bash
 npm ci                      # root: engine + data layer + filer
+npm ci --prefix app         # app deps: one test imports app/src code
 npx vitest run              # 91 tests, incl. the labeled-accuracy harness
 npm start                   # engine on :8080 (POST /screen, /fill, /chat…)
 

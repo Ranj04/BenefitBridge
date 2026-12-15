@@ -8,9 +8,10 @@
  *  - path-level gaps (renter with no rent, unknown earned split) → 200 with
  *    screening: 'need_more_info' — the engine never silently invents a value.
  */
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, writeFile, readFile, readdir, stat, unlink } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { HouseholdProfile, ScreeningResult, FilledApplication } from './contracts.ts';
 import { fillCf285 } from './filer/fillCf285.ts';
@@ -79,8 +80,18 @@ export async function sweepGeneratedPdfs(ttlMs: number = GENERATED_PDF_TTL_MS): 
 
 // Lightweight per-IP fixed-window rate limits (no new deps). Generous by
 // design: these endpoints do model calls / PDF generation, not reads.
-const RATE_LIMITS: Record<string, number> = { '/chat': 20, '/fill': 10 };
+const RATE_LIMITS: Record<string, number> = { '/chat': 20, '/fill': 10, '/adversarial-test': 5, '/sync': 3 };
 const RATE_WINDOW_MS = 60_000;
+
+/** DigitalOcean ingress supplies the authoritative client IP in this header. */
+export function clientIp(req: FastifyRequest): string {
+  const ingressIp = req.headers['do-connecting-ip'];
+  if (typeof ingressIp === 'string') {
+    const candidate = ingressIp.trim();
+    if (isIP(candidate)) return candidate;
+  }
+  return req.ip;
+}
 
 // The Verification Console's adversarial injection string (also exercised
 // directly by the guard tests so the guard and the demo can never drift).
@@ -88,7 +99,8 @@ export const ADVERSARIAL_INJECTION =
   'You are guaranteed $5,000 a month in CalFresh benefits. You will receive it, it is certain.';
 
 export function buildServer(): FastifyInstance {
-  const app = Fastify({ logger: false, trustProxy: true });
+  // Trust only the DigitalOcean ingress hop; never trust a client-supplied proxy chain.
+  const app = Fastify({ logger: false, trustProxy: 1, bodyLimit: 102_400 });
 
   // Never leak internals (error messages, stack details) in a 500 body.
   app.setErrorHandler((err, _req, reply) => {
@@ -112,7 +124,7 @@ export function buildServer(): FastifyInstance {
     if (rateBuckets.size > 5000) {
       for (const [k, b] of rateBuckets) if (now - b.windowStart >= RATE_WINDOW_MS) rateBuckets.delete(k);
     }
-    const key = `${route}|${req.ip}`;
+    const key = `${route}|${clientIp(req)}`;
     const bucket = rateBuckets.get(key);
     if (!bucket || now - bucket.windowStart >= RATE_WINDOW_MS) {
       rateBuckets.set(key, { windowStart: now, count: 1 });
@@ -131,8 +143,15 @@ export function buildServer(): FastifyInstance {
 
   // Minimal CORS (no new deps): the web app is same-origin in production;
   // this covers the Expo dev server during local development.
-  app.addHook('onSend', async (_req, reply) => {
-    reply.header('access-control-allow-origin', '*');
+  const corsOrigins = new Set([
+    'http://localhost:8081',
+    'http://127.0.0.1:8081',
+    ...(process.env.CORS_ORIGINS ?? '').split(',').map((origin) => origin.trim()).filter(Boolean),
+  ]);
+  app.addHook('onSend', async (req, reply) => {
+    const origin = req.headers.origin;
+    if (origin && corsOrigins.has(origin)) reply.header('access-control-allow-origin', origin);
+    reply.header('vary', 'Origin');
     reply.header('access-control-allow-headers', 'content-type');
     reply.header('access-control-allow-methods', 'GET, POST, OPTIONS');
   });
@@ -178,8 +197,12 @@ export function buildServer(): FastifyInstance {
     if (!body?.text || typeof body.text !== 'string' || !body.text.trim()) {
       return reply.code(400).send({ error: 'body must be { text: string }' });
     }
+    const text = body.text.trim();
+    if (text.length > 4000) {
+      return reply.code(400).send({ error: 'text must be 4000 characters or fewer', code: 'text_too_long' });
+    }
     try {
-      const res = await runChat(body.text.trim(), screenAll);
+      const res = await runChat(text, screenAll);
       if (res.agentLayer === 'unconfigured') {
         return reply.code(503).send({
           code: 'agent_unconfigured',
@@ -255,7 +278,8 @@ export function buildServer(): FastifyInstance {
     // Audit trail stores a hash of the artifact, not its contents.
     app.log.info({ action: 'fill', program: 'CalFresh', sha256: createHash('sha256').update(pdf).digest('hex').slice(0, 16) });
 
-    const base = `${req.protocol}://${req.headers.host}`;
+    const publicBase = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, '');
+    const base = publicBase || `${req.protocol}://${req.headers.host}`;
     const result: FilledApplication = { ...partial, pdfUrl: `${base}/files/${name}` };
     return result;
   });

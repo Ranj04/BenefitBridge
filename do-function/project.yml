@@ -21,7 +21,7 @@ packages:
       - name: screen
         binary: false
         main: ''
-        runtime: 'nodejs:18'
+        runtime: 'nodejs:24'
         web: false
         parameters: {}
         limits:

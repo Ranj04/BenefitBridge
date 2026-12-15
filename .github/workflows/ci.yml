@@ -15,8 +15,16 @@ jobs:
         with:
           node-version: 20
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            app/package-lock.json
 
       - run: npm ci
+
+      # tests/save-resume-core.test.ts imports app/src code, and vite resolves
+      # app/tsconfig.json (extends expo/tsconfig.base), so the suite needs app deps.
+      - name: Install app dependencies
+        run: npm ci --prefix app --ignore-scripts
 
       - name: Typecheck
         run: npm run typecheck
