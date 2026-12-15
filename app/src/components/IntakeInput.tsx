@@ -58,6 +58,8 @@ export function IntakeInput({
           placeholderTextColor={T.muted}
           value={value}
           onChangeText={onChange}
+          // Server caps /chat text at 4000 chars; leave room for the language hint api.chat appends.
+          maxLength={3900}
           accessibilityLabel={t.intakeTitle}
           textAlignVertical="top"
         />
